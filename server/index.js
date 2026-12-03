@@ -1538,7 +1538,7 @@ async function planTzConversion(db, body) {
   if (search)  { params.push(`%${String(search).toLowerCase()}%`); where.push(`(LOWER(u.name) LIKE $${params.length} OR LOWER(u.email) LIKE $${params.length})`); }
 
   const { rows: raw } = await db.query(
-    `SELECT e.id, e.uid, e.start, e."end", e.duration, e.created, u.name AS user_name, u.email AS user_email
+    `SELECT e.id, e.uid, e.start, e."end", e.duration, e.created, e.tz, u.name AS user_name, u.email AS user_email
      FROM entries e LEFT JOIN users u ON u.id = e.uid
      ${where.length ? `WHERE ${where.join(" AND ")}` : ""}`,
     params
@@ -1564,7 +1564,9 @@ async function planTzConversion(db, body) {
   const groups = new Map(), changes = [], flagged = [], unreadableSamples = [];
   for (const r of rows) {
     const sAware = hasTZInfo(r.start), eAware = hasTZInfo(r.end);
-    if (sAware && eAware) { alreadyAware++; continue; }
+    // A browser-reported zone (`tz`) also counts as having a timezone, even if
+    // the stored start/end strings carry no offset — never reinterpret those.
+    if (r.tz || (sAware && eAware)) { alreadyAware++; continue; }
     if (sAware !== eAware) { mixed++; continue; }
     const source = sourceOf(r);
     const key = `${r.uid}|${source}`;
@@ -1648,7 +1650,8 @@ app.post("/api/admin/tz/apply", requireAdmin, async (req, res) => {
          FROM (SELECT unnest($1::text[]) AS id, unnest($2::text[]) AS old_start,
                       unnest($3::text[]) AS new_start, unnest($4::text[]) AS new_end,
                       unnest($5::text[]) AS zone) AS v
-         WHERE e.id = v.id AND e.start = v.old_start AND e.start_naive IS NULL`,
+         WHERE e.id = v.id AND e.start = v.old_start AND e.start_naive IS NULL
+           AND COALESCE(e.tz, '') = ''`,
         [chunk.map(c => c.id), chunk.map(c => c.oldStart), chunk.map(c => c.start),
          chunk.map(c => c.end), chunk.map(c => c.tz), batchId]
       );
