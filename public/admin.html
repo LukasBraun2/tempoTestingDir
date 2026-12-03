@@ -178,6 +178,25 @@
   </div>
 </div>
 
+<!-- ── Single time log timezone Modal ── -->
+<div class="modal-backdrop hidden" id="entry-tz-modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="entry-tz-title">
+    <h2 id="entry-tz-title">Time log timezone</h2>
+    <div class="tz-summary" id="entry-tz-info"></div>
+    <div class="tz-row" id="entry-tz-pick" style="margin-top:16px;">
+      <label class="tz-label" for="entry-tz-select">Read time as</label>
+      <select id="entry-tz-select" class="filter-select" onchange="previewEntryTz()"></select>
+    </div>
+    <div class="import-progress" id="entry-tz-status" role="status"></div>
+    <div class="modal-actions">
+      <button class="modal-cancel" onclick="closeEntryTz()">Close</button>
+      <!-- TEMPORARY: remove-timezone button -->
+      <button class="modal-cancel tz-undo" id="entry-tz-remove" onclick="removeEntryTz()">Remove timezone</button>
+      <button class="modal-import-btn" id="entry-tz-apply" onclick="applyEntryTz()">Apply timezone</button>
+    </div>
+  </div>
+</div>
+
 <!-- ── Import Modal ── -->
 <div class="modal-backdrop hidden" id="import-modal">
   <div class="modal">
@@ -856,6 +875,102 @@ window.applyTz = async () => {
   }
 };
 
+// ── Timezone of a single time log (click a row) ──────────────────────────────
+let entryTzLog = null, entryTzSeq = 0;
+
+function setEntryTzStatus(text, cls = '') {
+  const el = document.getElementById('entry-tz-status');
+  el.className = 'import-progress ' + cls;
+  el.textContent = text;
+}
+const entryTzBody = () => ({ scope: 'entry', id: entryTzLog.id, defaultTz: document.getElementById('entry-tz-select').value });
+
+window.openEntryTz = id => {
+  const e = lastEntries.find(x => x.id === id);
+  if (!e) return;
+  entryTzLog = e;
+  entryTzSeq++;
+  const tzText = !e.hasTimezone ? 'None' : e.tz ? escHtml(e.tz) : 'Saved as an exact time (zone name not recorded)';
+  document.getElementById('entry-tz-info').innerHTML = `
+    <div><b>${escHtml(e.studentName)}</b> — ${escHtml(e.desc || 'Untitled')}</div>
+    <div class="mono">${escHtml(e.dateShort)} · ${escHtml(e.startFormatted)}–${escHtml(e.endFormatted)}</div>
+    <div>Timezone: ${tzText}</div>`;
+  document.getElementById('entry-tz-pick').style.display   = e.hasTimezone ? 'none' : '';
+  document.getElementById('entry-tz-apply').style.display  = e.hasTimezone ? 'none' : '';
+  const removeBtn = document.getElementById('entry-tz-remove'); // TEMPORARY
+  removeBtn.style.display = e.hasTimezone ? '' : 'none';
+  removeBtn.disabled = false;
+  setEntryTzStatus(e.hasTimezone ? 'To use a different timezone, remove this one first.' : '');
+  document.getElementById('entry-tz-modal').classList.remove('hidden');
+  if (!e.hasTimezone) {
+    document.getElementById('entry-tz-select').innerHTML = tzZoneOptions('America/Los_Angeles');
+    previewEntryTz();
+  }
+};
+window.closeEntryTz = () => {
+  entryTzSeq++;
+  document.getElementById('entry-tz-modal').classList.add('hidden');
+};
+document.getElementById('entry-tz-modal').addEventListener('click', e => {
+  if (e.target === document.getElementById('entry-tz-modal')) closeEntryTz();
+});
+
+window.previewEntryTz = async () => {
+  const seq = ++entryTzSeq;
+  const btn = document.getElementById('entry-tz-apply');
+  btn.disabled = true;
+  setEntryTzStatus('Checking…');
+  try {
+    const p = await tzPost('preview', entryTzBody());
+    if (seq !== entryTzSeq) return;
+    if (!p.toConvert) { setEntryTzStatus('This log can’t be converted (its time is unreadable, or it changed).', 'err'); return; }
+    const ex = p.groups[0].example;
+    setEntryTzStatus(`Start on this page (Pacific): ${ex.before} → ${ex.after}`);
+    btn.disabled = false;
+  } catch (err) {
+    if (seq === entryTzSeq) setEntryTzStatus('Preview failed: ' + err.message, 'err');
+  }
+};
+
+// Reload the feed, then show the same log again with its new state.
+async function refreshEntryTz(id, message) {
+  const seq = entryTzSeq;
+  loadStats();
+  await loadEntries();
+  if (seq !== entryTzSeq) return; // closed or moved on meanwhile
+  closeEntryTz();
+  openEntryTz(id);
+  if (entryTzLog.hasTimezone) setEntryTzStatus(message, 'ok');
+}
+
+window.applyEntryTz = async () => {
+  const id = entryTzLog.id;
+  document.getElementById('entry-tz-apply').disabled = true;
+  setEntryTzStatus('Applying…');
+  try {
+    const r = await tzPost('apply', entryTzBody());
+    if (!r.updated) throw new Error('this log changed, reopen it and try again');
+    await refreshEntryTz(id, '✓ Timezone applied.');
+  } catch (err) {
+    setEntryTzStatus('Apply failed: ' + err.message, 'err');
+  }
+};
+
+// TEMPORARY: remove the timezone from the open log
+window.removeEntryTz = async () => {
+  const id = entryTzLog.id;
+  if (!confirm('Remove the timezone from this time log?\n\nIf it was converted with “Apply timezone”, its original time comes back. Otherwise it keeps the Pacific time shown here, and the recorded timezone is erased.')) return;
+  document.getElementById('entry-tz-remove').disabled = true;
+  setEntryTzStatus('Removing…');
+  try {
+    await tzPost('remove', { id });
+    await refreshEntryTz(id, '');
+  } catch (err) {
+    document.getElementById('entry-tz-remove').disabled = false;
+    setEntryTzStatus('Remove failed: ' + err.message, 'err');
+  }
+};
+
 async function loadTzBatches() {
   const el = document.getElementById('tz-batches');
   try {
@@ -961,7 +1076,8 @@ function renderEntryFeed(entries, totalEntries, opts = {}) {
   }
 
   const rows = entries.map(e => `
-    <div class="entry-row">
+    <div class="entry-row" style="cursor:pointer" role="button" tabindex="0" title="Click to change this log's timezone"
+         onclick="openEntryTz('${e.id}')" onkeydown="if(event.key==='Enter'){openEntryTz('${e.id}')}">
       <div class="avatar entry-avatar" style="background:${e.avatarColor}20;color:${e.avatarColor};">${e.initials}</div>
       <div class="entry-student-name">${e.studentName}</div>
       <div class="entry-dot" style="background:${e.projectColor||"#444"}"></div>

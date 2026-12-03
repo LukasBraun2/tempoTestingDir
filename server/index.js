@@ -1033,6 +1033,8 @@ app.get("/api/admin/entries/feed", requireAdmin, async (req, res) => {
       avatarColor:       avatarColor(e.user_email || e.uid),
       initials:          avatarInitials(e.user_name || e.user_email),
       photo:             e.user_photo || null,
+      hasTimezone:       !!e.tz || hasTZInfo(e.start) || hasTZInfo(e.end),
+      tz:                e.tz || e.tz_assumed || null,
     }));
 
     res.json({
@@ -1525,6 +1527,10 @@ async function planTzConversion(db, body) {
 
   const where = [], params = [];
   let datesSet = null;
+  if (scope === "entry") { // one log, clicked in the feed
+    if (typeof body.id !== "string" || !body.id) throw Object.assign(new Error("No time log selected"), { status: 400 });
+    params.push(body.id); where.push(`e.id = $${params.length}`);
+  }
   if (scope === "dates") {
     datesSet = parseDatesParam(Array.isArray(dates) ? dates.join(",") : dates);
     if (!datesSet) throw Object.assign(new Error("No dates selected"), { status: 400 });
@@ -1698,6 +1704,41 @@ app.post("/api/admin/tz/undo", requireAdmin, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Database error" });
+  }
+});
+
+// ── TEMPORARY: remove the timezone from one time log ─────────────────────────
+// Logs converted by "Apply timezone" get their original times back. Any other
+// log keeps the Pacific wall-clock time the admin page shows for it.
+// To retire: delete this route and the TEMPORARY blocks in admin.html.
+app.post("/api/admin/tz/remove", requireAdmin, async (req, res) => {
+  const id = req.body?.id;
+  if (typeof id !== "string" || !id) return res.status(400).json({ error: "No time log selected" });
+  const toNaive = v => hasTZInfo(v) ? new Date(displaySortKey(v)).toISOString().slice(0, 19) : v;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows: [e] } = await client.query("SELECT * FROM entries WHERE id = $1 FOR UPDATE", [id]);
+    const fail = async (status, error) => { await client.query("ROLLBACK"); res.status(status).json({ error }); };
+    if (!e) return await fail(404, "Time log not found");
+    if (!e.tz && !hasTZInfo(e.start) && !hasTZInfo(e.end)) return await fail(409, "This log has no timezone to remove");
+    if ([e.start, e.end].some(v => hasTZInfo(v) && isNaN(new Date(v)))) return await fail(422, "This log has an unreadable time");
+
+    const converted = e.start_naive && e.end_naive;
+    await client.query(
+      `UPDATE entries SET start = $2, "end" = $3, tz = NULL,
+              start_naive = NULL, end_naive = NULL, tz_assumed = NULL, tz_batch = NULL
+       WHERE id = $1`,
+      [id, converted ? e.start_naive : toNaive(e.start), converted ? e.end_naive : toNaive(e.end)]
+    );
+    await client.query("COMMIT");
+    res.json({ ok: true });
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error(err);
+    res.status(500).json({ error: "Database error" });
+  } finally {
+    client.release();
   }
 });
 
