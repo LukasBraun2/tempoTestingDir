@@ -972,6 +972,9 @@ app.get("/api/admin/students/:uid/entries", requireAdmin, async (req, res) => {
 app.get("/api/admin/entries/feed", requireAdmin, async (req, res) => {
   try {
     const { project = "", period = "week", search = "", date = "", dates = "", limit = "100", offset = "0" } = req.query;
+    // Zone the admin picked to view times in. Only timezone-aware logs can be
+    // shown in it; logs saved without a timezone always show as entered.
+    const viewTz = typeof req.query.viewTz === "string" && isValidZone(req.query.viewTz) ? req.query.viewTz : PACIFIC_TZ;
     const datesSet = parseDatesParam(dates);
     const ps = periodStart(period, date);
     const pe = periodEnd(period, date);
@@ -1004,7 +1007,7 @@ app.get("/api/admin/entries/feed", requireAdmin, async (req, res) => {
     );
     let allEntries = allRows.map(parseEntry);
     if (datesSet) allEntries = allEntries.filter(e => matchesDates(e.start, datesSet));
-    allEntries.sort(byDisplayTimeDesc());
+    allEntries.sort(byDisplayTimeDesc(viewTz));
 
     const totalEntries = allEntries.length;
     const offsetNum = Math.max(0, parseInt(offset, 10) || 0);
@@ -1022,9 +1025,10 @@ app.get("/api/admin/entries/feed", requireAdmin, async (req, res) => {
       tags:              e.tags,
       projectId:         e.projectId,
       duration:          e.duration,
-      dateShort:         fmtDateShort(e.start),
-      startFormatted:    fmtTime(e.start),
-      endFormatted:      fmtTime(e.end),
+      dateShort:         fmtDateShort(e.start, viewTz),
+      startFormatted:    fmtTime(e.start, viewTz),
+      endFormatted:      fmtTime(e.end, viewTz),
+      asEntered:         !hasTZInfo(e.start),          // naive: can't be shown in viewTz
       durationFormatted: fmtSec(e.duration),
       projectName:       e.projectId ? PROJECTS[e.projectId]?.name  : null,
       projectColor:      e.projectId ? PROJECTS[e.projectId]?.color : null,
