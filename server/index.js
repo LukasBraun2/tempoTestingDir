@@ -1711,41 +1711,6 @@ app.post("/api/admin/tz/undo", requireAdmin, async (req, res) => {
   }
 });
 
-// ── TEMPORARY: remove the timezone from one time log ─────────────────────────
-// Logs converted by "Apply timezone" get their original times back. Any other
-// log keeps the Pacific wall-clock time the admin page shows for it.
-// To retire: delete this route and the TEMPORARY blocks in admin.html.
-app.post("/api/admin/tz/remove", requireAdmin, async (req, res) => {
-  const id = req.body?.id;
-  if (typeof id !== "string" || !id) return res.status(400).json({ error: "No time log selected" });
-  const toNaive = v => hasTZInfo(v) ? new Date(displaySortKey(v)).toISOString().slice(0, 19) : v;
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const { rows: [e] } = await client.query("SELECT * FROM entries WHERE id = $1 FOR UPDATE", [id]);
-    const fail = async (status, error) => { await client.query("ROLLBACK"); res.status(status).json({ error }); };
-    if (!e) return await fail(404, "Time log not found");
-    if (!e.tz && !hasTZInfo(e.start) && !hasTZInfo(e.end)) return await fail(409, "This log has no timezone to remove");
-    if ([e.start, e.end].some(v => hasTZInfo(v) && isNaN(new Date(v)))) return await fail(422, "This log has an unreadable time");
-
-    const converted = e.start_naive && e.end_naive;
-    await client.query(
-      `UPDATE entries SET start = $2, "end" = $3, tz = NULL,
-              start_naive = NULL, end_naive = NULL, tz_assumed = NULL, tz_batch = NULL
-       WHERE id = $1`,
-      [id, converted ? e.start_naive : toNaive(e.start), converted ? e.end_naive : toNaive(e.end)]
-    );
-    await client.query("COMMIT");
-    res.json({ ok: true });
-  } catch (err) {
-    await client.query("ROLLBACK").catch(() => {});
-    console.error(err);
-    res.status(500).json({ error: "Database error" });
-  } finally {
-    client.release();
-  }
-});
-
 // ── Start ─────────────────────────────────────────────────────────────────────
 initDb().then(() => {
   app.listen(PORT, () => {

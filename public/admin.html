@@ -47,14 +47,8 @@
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           Import
         </button>
-        <button class="import-btn" onclick="openTzModal()" title="Convert time logs without a timezone into a known timezone">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-          Apply timezone
-        </button>
-        <button class="import-btn delete-dates-btn" id="delete-dates-btn" style="display:none;color:#ef4444;border-color:rgba(239,68,68,.3);background:rgba(239,68,68,.08);" onclick="deleteSelectedDates()">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
-          Delete selected dates
-        </button>
+        <!-- "Apply timezone" button removed. To bring it back (its pop-up and Undo for past runs are still below), add:
+             <button class="import-btn" onclick="openTzModal()">Apply timezone</button> -->
         <button class="import-btn" style="color:#ef4444;border-color:rgba(239,68,68,.3);background:rgba(239,68,68,.08);" onclick="deleteAllEntries()">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
           Clear all
@@ -75,14 +69,6 @@
           <button class="mobile-drop-item" onclick="openImportModal();closeMobileMenu()">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             Import
-          </button>
-          <button class="mobile-drop-item" onclick="openTzModal();closeMobileMenu()">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            Apply timezone
-          </button>
-          <button class="mobile-drop-item mobile-drop-danger delete-dates-btn" style="display:none" onclick="deleteSelectedDates();closeMobileMenu()">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
-            Delete selected dates
           </button>
           <button class="mobile-drop-item mobile-drop-danger" onclick="deleteAllEntries();closeMobileMenu()">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
@@ -178,25 +164,6 @@
     </div>
 
     <div class="tz-batches" id="tz-batches"></div>
-  </div>
-</div>
-
-<!-- ── Single time log timezone Modal ── -->
-<div class="modal-backdrop hidden" id="entry-tz-modal">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="entry-tz-title">
-    <h2 id="entry-tz-title">Time log timezone</h2>
-    <div class="tz-summary" id="entry-tz-info"></div>
-    <div class="tz-row" id="entry-tz-pick" style="margin-top:16px;">
-      <label class="tz-label" for="entry-tz-select">Read time as</label>
-      <select id="entry-tz-select" class="filter-select" onchange="previewEntryTz()"></select>
-    </div>
-    <div class="import-progress" id="entry-tz-status" role="status"></div>
-    <div class="modal-actions">
-      <button class="modal-cancel" onclick="closeEntryTz()">Close</button>
-      <!-- TEMPORARY: remove-timezone button -->
-      <button class="modal-cancel tz-undo" id="entry-tz-remove" onclick="removeEntryTz()">Remove timezone</button>
-      <button class="modal-import-btn" id="entry-tz-apply" onclick="applyEntryTz()">Apply timezone</button>
-    </div>
   </div>
 </div>
 
@@ -693,7 +660,7 @@ window.loadMoreEntries = async () => {
   }
 };
 
-function loadData() { syncDeleteDatesBtn(); loadStats(); loadEntries(); }
+function loadData() { loadStats(); loadEntries(); }
 
 // ── Timezone the time logs are shown in ──────────────────────────────────────
 // Only changes how times are displayed; nothing is saved to the logs. The
@@ -893,102 +860,6 @@ window.applyTz = async () => {
   }
 };
 
-// ── Timezone of a single time log (click a row) ──────────────────────────────
-let entryTzLog = null, entryTzSeq = 0;
-
-function setEntryTzStatus(text, cls = '') {
-  const el = document.getElementById('entry-tz-status');
-  el.className = 'import-progress ' + cls;
-  el.textContent = text;
-}
-const entryTzBody = () => ({ scope: 'entry', id: entryTzLog.id, defaultTz: document.getElementById('entry-tz-select').value });
-
-window.openEntryTz = id => {
-  const e = lastEntries.find(x => x.id === id);
-  if (!e) return;
-  entryTzLog = e;
-  entryTzSeq++;
-  const tzText = !e.hasTimezone ? 'None' : e.tz ? escHtml(e.tz) : 'Saved as an exact time (zone name not recorded)';
-  document.getElementById('entry-tz-info').innerHTML = `
-    <div><b>${escHtml(e.studentName)}</b> — ${escHtml(e.desc || 'Untitled')}</div>
-    <div class="mono">${escHtml(e.dateShort)} · ${escHtml(e.startFormatted)}–${escHtml(e.endFormatted)}</div>
-    <div>Timezone: ${tzText}</div>`;
-  document.getElementById('entry-tz-pick').style.display   = e.hasTimezone ? 'none' : '';
-  document.getElementById('entry-tz-apply').style.display  = e.hasTimezone ? 'none' : '';
-  const removeBtn = document.getElementById('entry-tz-remove'); // TEMPORARY
-  removeBtn.style.display = e.hasTimezone ? '' : 'none';
-  removeBtn.disabled = false;
-  setEntryTzStatus(e.hasTimezone ? 'To use a different timezone, remove this one first.' : '');
-  document.getElementById('entry-tz-modal').classList.remove('hidden');
-  if (!e.hasTimezone) {
-    document.getElementById('entry-tz-select').innerHTML = tzZoneOptions('America/Los_Angeles');
-    previewEntryTz();
-  }
-};
-window.closeEntryTz = () => {
-  entryTzSeq++;
-  document.getElementById('entry-tz-modal').classList.add('hidden');
-};
-document.getElementById('entry-tz-modal').addEventListener('click', e => {
-  if (e.target === document.getElementById('entry-tz-modal')) closeEntryTz();
-});
-
-window.previewEntryTz = async () => {
-  const seq = ++entryTzSeq;
-  const btn = document.getElementById('entry-tz-apply');
-  btn.disabled = true;
-  setEntryTzStatus('Checking…');
-  try {
-    const p = await tzPost('preview', entryTzBody());
-    if (seq !== entryTzSeq) return;
-    if (!p.toConvert) { setEntryTzStatus('This log can’t be converted (its time is unreadable, or it changed).', 'err'); return; }
-    const ex = p.groups[0].example;
-    setEntryTzStatus(`Start on this page (Pacific): ${ex.before} → ${ex.after}`);
-    btn.disabled = false;
-  } catch (err) {
-    if (seq === entryTzSeq) setEntryTzStatus('Preview failed: ' + err.message, 'err');
-  }
-};
-
-// Reload the feed, then show the same log again with its new state.
-async function refreshEntryTz(id, message) {
-  const seq = entryTzSeq;
-  loadStats();
-  await loadEntries();
-  if (seq !== entryTzSeq) return; // closed or moved on meanwhile
-  closeEntryTz();
-  openEntryTz(id);
-  if (entryTzLog.hasTimezone) setEntryTzStatus(message, 'ok');
-}
-
-window.applyEntryTz = async () => {
-  const id = entryTzLog.id;
-  document.getElementById('entry-tz-apply').disabled = true;
-  setEntryTzStatus('Applying…');
-  try {
-    const r = await tzPost('apply', entryTzBody());
-    if (!r.updated) throw new Error('this log changed, reopen it and try again');
-    await refreshEntryTz(id, '✓ Timezone applied.');
-  } catch (err) {
-    setEntryTzStatus('Apply failed: ' + err.message, 'err');
-  }
-};
-
-// TEMPORARY: remove the timezone from the open log
-window.removeEntryTz = async () => {
-  const id = entryTzLog.id;
-  if (!confirm('Remove the timezone from this time log?\n\nIf it was converted with “Apply timezone”, its original time comes back. Otherwise it keeps the Pacific time shown here, and the recorded timezone is erased.')) return;
-  document.getElementById('entry-tz-remove').disabled = true;
-  setEntryTzStatus('Removing…');
-  try {
-    await tzPost('remove', { id });
-    await refreshEntryTz(id, '');
-  } catch (err) {
-    document.getElementById('entry-tz-remove').disabled = false;
-    setEntryTzStatus('Remove failed: ' + err.message, 'err');
-  }
-};
-
 async function loadTzBatches() {
   const el = document.getElementById('tz-batches');
   try {
@@ -1018,45 +889,6 @@ window.undoTzBatch = async (id, count) => {
   } catch (err) {
     status.className = 'import-progress err';
     status.textContent = 'Undo failed: ' + err.message;
-  }
-};
-
-// "Delete selected dates" only appears while at least one date is picked.
-function syncDeleteDatesBtn() {
-  const show = calSelectedDates.size > 0;
-  document.querySelectorAll('.delete-dates-btn').forEach(b => { b.style.display = show ? '' : 'none'; });
-}
-
-window.deleteSelectedDates = async () => {
-  if (calSelectedDates.size === 0) return;
-  const body = {
-    dates:   encodeDates(calSelectedDates),
-    project: document.getElementById('proj-filter').value,
-    search:  document.getElementById('search-input')?.value || '',
-  };
-  const post = async extra => {
-    const res = await fetch(`${API}/api/admin/entries/delete-dates`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...body, ...extra }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Server error (status ${res.status})`);
-    return data;
-  };
-  try {
-    const { count } = await post({ dryRun: true });
-    const what = document.getElementById('cal-label').textContent;
-    if (count === 0) { alert(`No time logs found on ${what}.`); return; }
-    const filters = [
-      body.project ? `project "${document.getElementById('proj-filter').selectedOptions[0]?.textContent || body.project}"` : '',
-      body.search  ? `students matching "${body.search}"` : '',
-    ].filter(Boolean).join(' and ');
-    if (!confirm(`Delete ${count.toLocaleString()} time log${count === 1 ? '' : 's'} on ${what}${filters ? ` (only ${filters})` : ''}? This cannot be undone.`)) return;
-    const { deleted } = await post({});
-    alert(`Deleted ${deleted.toLocaleString()} time log${deleted === 1 ? '' : 's'}.`);
-    loadData();
-  } catch (err) {
-    alert('Failed to delete entries: ' + err.message);
   }
 };
 
@@ -1094,8 +926,7 @@ function renderEntryFeed(entries, totalEntries, opts = {}) {
   }
 
   const rows = entries.map(e => `
-    <div class="entry-row" style="cursor:pointer" role="button" tabindex="0" title="Click to change this log's timezone"
-         onclick="openEntryTz('${e.id}')" onkeydown="if(event.key==='Enter'){openEntryTz('${e.id}')}">
+    <div class="entry-row">
       <div class="avatar entry-avatar" style="background:${e.avatarColor}20;color:${e.avatarColor};">${e.initials}</div>
       <div class="entry-student-name">${e.studentName}</div>
       <div class="entry-dot" style="background:${e.projectColor||"#444"}"></div>
