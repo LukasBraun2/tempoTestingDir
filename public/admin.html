@@ -105,9 +105,6 @@
       <option value="month">This month</option>
       <option value="all">All time</option>
     </select>
-    <!-- Which timezone the time logs below are shown in (options filled in on load) -->
-    <select class="filter-select" id="view-tz" onchange="onViewTzChange()"
-            title="Show time logs in this timezone. Logs saved without a timezone always show as entered."></select>
     <!-- Calendar date picker -->
     <div class="cal-wrap" id="cal-wrap">
       <button class="cal-btn" id="cal-btn" onclick="toggleCal()" title="Pick a specific day">
@@ -620,7 +617,7 @@ let entryLoadingMore = false;
 async function loadEntries() {
   entryOffset = 0;
   const search = document.getElementById("search-input").value;
-  const params = buildParams({ search, limit: ENTRY_PAGE_SIZE, offset: 0, viewTz: viewTz() });
+  const params = buildParams({ search, limit: ENTRY_PAGE_SIZE, offset: 0 });
   try {
     const res = await fetch(`${API}/api/admin/entries/feed?` + params);
     if (!res.ok) { await handleAdminFetchError(res, "entries"); return; }
@@ -644,7 +641,7 @@ window.loadMoreEntries = async () => {
   const btn = document.getElementById("load-more-btn");
   if (btn) { btn.disabled = true; btn.textContent = "Loading…"; }
   const search = document.getElementById("search-input").value;
-  const params = buildParams({ search, limit: ENTRY_PAGE_SIZE, offset: entryOffset, viewTz: viewTz() });
+  const params = buildParams({ search, limit: ENTRY_PAGE_SIZE, offset: entryOffset });
   try {
     const res = await fetch(`${API}/api/admin/entries/feed?` + params);
     if (!res.ok) { await handleAdminFetchError(res, "more entries"); return; }
@@ -661,21 +658,6 @@ window.loadMoreEntries = async () => {
 };
 
 function loadData() { loadStats(); loadEntries(); }
-
-// ── Timezone the time logs are shown in ──────────────────────────────────────
-// Only changes how times are displayed; nothing is saved to the logs. The
-// choice is remembered in this browser.
-const VIEW_TZ_KEY = 'tempo-admin-view-tz';
-const viewTz = () => document.getElementById('view-tz').value || 'America/Los_Angeles';
-function initViewTz() {
-  let saved = 'America/Los_Angeles';
-  try { saved = localStorage.getItem(VIEW_TZ_KEY) || saved; } catch {}
-  document.getElementById('view-tz').innerHTML = tzZoneOptions(saved);
-}
-window.onViewTzChange = () => {
-  try { localStorage.setItem(VIEW_TZ_KEY, viewTz()); } catch {}
-  loadEntries();
-};
 
 // ── Apply timezone ───────────────────────────────────────────────────────────
 // Server does all the work (/api/admin/tz/*); this just collects choices,
@@ -937,10 +919,7 @@ function renderEntryFeed(entries, totalEntries, opts = {}) {
           ${(e.tags||[]).map(t=>`<span class="tag-pill">${t}</span>`).join("")}
         </div>
       </div>
-      <div class="entry-time mono">${e.dateShort} &middot; ${e.startFormatted}&ndash;${e.endFormatted}${
-        e.asEntered && viewTz() !== 'America/Los_Angeles'
-          ? `<div style="font-size:10px;color:var(--t2);text-align:right;" title="Saved without a timezone, so it can't be converted. Shown as entered.">as entered</div>`
-          : ''}</div>
+      <div class="entry-time mono">${e.dateShort} &middot; ${e.startFormatted}&ndash;${e.endFormatted}</div>
       <div class="entry-dur mono">${e.durationFormatted}</div>
     </div>`).join("");
 
@@ -959,7 +938,6 @@ function renderEntryFeed(entries, totalEntries, opts = {}) {
     ${loadMoreBtn}`;
 }
 
-initViewTz();
 loadConfig();
 
 // ── Import modal ──────────────────────────────────────────────────────────────
