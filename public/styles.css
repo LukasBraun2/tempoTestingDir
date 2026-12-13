@@ -11,8 +11,8 @@
 body{background:var(--bg0);color:var(--t0);font-family:'Plus Jakarta Sans',system-ui,sans-serif;min-height:100vh;}
 .mono{font-family:'Geist Mono',monospace;font-variant-numeric:tabular-nums;}
 ::-webkit-scrollbar{width:18px;height:18px;} ::-webkit-scrollbar-track{background:var(--bg2);}
-::-webkit-scrollbar-thumb{background:#7C7F96;border-radius:9px;border:2px solid var(--bg2);} ::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:active{background:#4C8DFF;}
-/* Firefox ignores the rules above and has no hover colour, so it is always blue */
+::-webkit-scrollbar-thumb{background:#4C8DFF;border-radius:9px;border:2px solid var(--bg2);}
+/* Firefox ignores the rules above */
 @supports not selector(::-webkit-scrollbar){:root{scrollbar-color:#4C8DFF var(--bg2);}}
 
 /* ── Login ── */
