@@ -9,10 +9,10 @@
 }
 body{background:var(--bg0);color:var(--t0);font-family:'Plus Jakarta Sans',system-ui,sans-serif;min-height:100vh;}
 .mono{font-family:'Geist Mono',monospace;font-variant-numeric:tabular-nums;}
-::-webkit-scrollbar{width:12px;height:12px;} ::-webkit-scrollbar-track{background:var(--bg2);}
-::-webkit-scrollbar-thumb{background:#7C7F96;border-radius:6px;border:2px solid var(--bg2);} ::-webkit-scrollbar-thumb:hover{background:#A9ABBD;}
-/* Firefox ignores the rules above */
-@supports not selector(::-webkit-scrollbar){:root{scrollbar-color:#7C7F96 var(--bg2);}}
+::-webkit-scrollbar{width:18px;height:18px;} ::-webkit-scrollbar-track{background:var(--bg2);}
+::-webkit-scrollbar-thumb{background:#7C7F96;border-radius:9px;border:2px solid var(--bg2);} ::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:active{background:#4C8DFF;}
+/* Firefox ignores the rules above and has no hover colour, so it is always blue */
+@supports not selector(::-webkit-scrollbar){:root{scrollbar-color:#4C8DFF var(--bg2);}}
 
 /* ── Login ── */
 #login-screen{display:flex;align-items:center;justify-content:center;min-height:100vh;}
