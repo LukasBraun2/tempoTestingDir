@@ -10,8 +10,11 @@
 }
 body{background:var(--bg0);color:var(--t0);font-family:'Plus Jakarta Sans',system-ui,sans-serif;min-height:100vh;}
 .mono{font-family:'Geist Mono',monospace;font-variant-numeric:tabular-nums;}
-::-webkit-scrollbar{width:18px;height:18px;} ::-webkit-scrollbar-track{background:var(--bg2);}
-::-webkit-scrollbar-thumb{background:#4C8DFF;border-radius:9px;border:2px solid var(--bg2);}
+/* The bar's space stays 14px so the page never shifts; a transparent border
+   makes the thumb look 6px wide, growing to 12px on hover. */
+::-webkit-scrollbar{width:14px;height:14px;} ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent;}
+::-webkit-scrollbar-thumb{background:#4C8DFF;background-clip:padding-box;border-radius:7px;border:4px solid transparent;}
+::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:active{border-width:1px;}
 /* Firefox ignores the rules above */
 @supports not selector(::-webkit-scrollbar){:root{scrollbar-color:#4C8DFF var(--bg2);}}
 
