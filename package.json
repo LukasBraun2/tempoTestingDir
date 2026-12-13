@@ -4,7 +4,7 @@
   "description": "Tempo time tracker local server",
   "main": "server/index.js",
   "scripts": {
-    "start": "node src/index.js",
+    "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "build": "npm rebuild better-sqlite3"
   },

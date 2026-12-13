@@ -16,6 +16,7 @@
     </div>
     <h1>Sign in to continue</h1>
     <p>Track your learning hours across Academy, Volunteer, and Module 5. Your entries are saved to your account.</p>
+    <p id="login-notice" style="display:none;color:var(--accent);"></p>
     <button class="google-btn" id="google-btn" onclick="handleLogin()">
       <svg width="18" height="18" viewBox="0 0 18 18"><path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.717v2.258h2.908c1.702-1.567 2.684-3.874 2.684-6.615z"/><path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.18l-2.908-2.259c-.806.54-1.837.86-3.048.86-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A8.997 8.997 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A8.996 8.996 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332z"/><path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0A8.997 8.997 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58z"/></svg>
       Continue with Google
@@ -118,6 +119,11 @@
           </div>
           <div id="selected-tags-bar" style="display:none;padding-top:10px;flex-wrap:wrap;gap:6px;align-items:center;"></div>
           <div class="timer-err" id="timer-err" style="display:none;"></div>
+        </div>
+
+        <div id="pending-bar" class="pending-bar" style="display:none;">
+          <span id="pending-text"></span>
+          <button class="chip" onclick="flushPending()">Retry now</button>
         </div>
 
         <div id="db-loading" class="db-loading">Loading your entries...</div>
@@ -277,6 +283,24 @@ window.setView = v => {
 };
 
 // ── Auth ──────────────────────────────────────────────────────────────────────
+const GOOGLE_BTN_HTML = $("google-btn").innerHTML;
+window.sessionExpired = false;
+
+// The login ran out while the page was open. Keep all page state (including a
+// running timer) and just ask for a fresh sign-in on top of it.
+function showSessionExpired() {
+  if (window.sessionExpired || !window.currentUser) return;
+  window.sessionExpired = true;
+  window.reopenEdit = $("edit-modal").classList.contains("open");
+  closeModal();
+  const n = listPending(window.currentUser.id).length;
+  $("login-notice").textContent = "Your session expired. Please sign in again." +
+    (n ? " Your unsaved time is kept on this device and will be saved once you do." : "");
+  $("login-notice").style.display = "block";
+  $("app").style.display = "none";
+  $("login-screen").style.display = "flex";
+}
+
 window.handleLogin = () => {
   const btn = $("google-btn");
   btn.disabled = true; btn.textContent = "Signing in...";
@@ -301,15 +325,17 @@ window.handleLogin = () => {
   }, 500);
 };
 
-window.handleSignOut = () => {
-  window.currentUser = null;
-  $("login-screen").style.display = "flex";
-  $("app").style.display = "none";
-  clearInterval(window.timerInterval);
-  window.timerStart = null;
-  window.entryDays = [];
-  $("entry-list").innerHTML = "";
-  $("empty-state").style.display = "none";
+window.handleSignOut = async () => {
+  // End the session on the server too; otherwise a refresh signs you back in.
+  try {
+    const res = await fetch(`${API}/auth/logout`, { method: "POST" });
+    if (!res.ok) throw new Error(await res.text());
+  } catch(err) {
+    console.error("Failed to sign out:", err);
+    alert("Couldn't reach the server, so you're still signed in. Please try again in a moment.");
+    return;
+  }
+  location.reload(); // back to a clean login screen, nothing left in memory
 };
 
 // ── Session restore — always verified against the server ──────────────────────
@@ -327,7 +353,16 @@ async function fetchCurrentUser() {
 })();
 
 function onUserSignedIn(user) {
+  if (window.sessionExpired && window.currentUser && window.currentUser.id !== user.id) {
+    // Someone else signed in: start clean rather than inherit the old page state.
+    location.reload();
+    return;
+  }
+  window.sessionExpired = false;
   window.currentUser = user;
+  $("login-notice").style.display = "none";
+  $("google-btn").disabled = false;
+  $("google-btn").innerHTML = GOOGLE_BTN_HTML;
   $("login-screen").style.display = "none";
   $("app").style.display = "block";
   $("user-name-sb").textContent  = user.name  || "";
@@ -336,7 +371,10 @@ function onUserSignedIn(user) {
   wrap.innerHTML = user.photo
     ? `<img src="${user.photo}" class="user-avatar"/>`
     : `<div class="user-avatar-placeholder">${(user.name||user.email||"?")[0].toUpperCase()}</div>`;
+  if (window.reopenEdit) { window.reopenEdit = false; $("edit-modal").classList.add("open"); }
+  updatePendingUI();
   loadEntries();
+  flushPending();
 }
 
 // ── Data loading ──────────────────────────────────────────────────────────────
@@ -344,6 +382,8 @@ async function loadEntries() {
   $("db-loading").style.display = "block";
   try {
     const listRes = await fetch(`${API}/api/entries/list?tz=${encodeURIComponent(CLIENT_TZ)}`);
+    if (listRes.status === 401) { $("db-loading").style.display = "none"; showSessionExpired(); return; }
+    if (!listRes.ok) throw new Error(await listRes.text());
     window.entryDays = await listRes.json();
     $("db-loading").style.display = "none";
     renderEntries();
@@ -535,20 +575,84 @@ window.toggleMode = () => {
 };
 
 // ── API save / delete ─────────────────────────────────────────────────────────
+// Every new entry is first stored on this device and only removed once the
+// server confirms it, so a restart, network drop or expired login can't lose it.
+const PENDING_PREFIX = "pendingEntry:";
+const pendingMem = new Map(); // fallback when localStorage is unavailable
+const RETRY_MS = 15000;
+let retryTimer = null;
+let flushChain = Promise.resolve();
+
+const pendingKey = (uid, id) => `${PENDING_PREFIX}${uid}:${id}`;
+function storePending(uid, entry) {
+  const key = pendingKey(uid, entry.id);
+  try { localStorage.setItem(key, JSON.stringify(entry)); }
+  catch { pendingMem.set(key, entry); }
+}
+function removePending(uid, id) {
+  const key = pendingKey(uid, id);
+  pendingMem.delete(key);
+  try { localStorage.removeItem(key); } catch {}
+}
+function listPending(uid) {
+  const prefix = pendingKey(uid, ""), out = [];
+  pendingMem.forEach((entry, key) => { if (key.startsWith(prefix)) out.push(entry); });
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(prefix)) continue;
+      try { out.push(JSON.parse(localStorage.getItem(key))); } catch {}
+    }
+  } catch {}
+  return out.filter(Boolean);
+}
+
+function updatePendingUI() {
+  const n = window.currentUser ? listPending(window.currentUser.id).length : 0;
+  $("pending-bar").style.display = n ? "flex" : "none";
+  $("pending-text").textContent =
+    `${n} ${n === 1 ? "entry hasn't" : "entries haven't"} reached the server yet. Kept on this device and retrying automatically.`;
+}
+
+// Runs are chained so two never overlap.
+window.flushPending = () => (flushChain = flushChain.then(sendPending).catch(err => console.error("Retry failed:", err)));
+
+async function sendPending() {
+  clearTimeout(retryTimer);
+  if (!window.currentUser || window.sessionExpired) return;
+  const uid = window.currentUser.id;
+  let saved = 0, expired = false;
+  for (const entry of listPending(uid)) {
+    try {
+      const res = await fetch(`${API}/api/entries`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...entry, uid }),
+        signal: AbortSignal.timeout(60000),
+      });
+      if (res.status === 401) { expired = true; break; }
+      if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+      // Only our server echoes the entry back. The host can answer with its own
+      // "waking up" page instead, which must not count as saved.
+      if ((await res.json()).id !== entry.id) throw new Error("Unexpected response");
+      removePending(uid, entry.id);
+      saved++;
+    } catch(err) { console.error("Failed to save entry, will retry:", err); }
+  }
+  updatePendingUI();
+  if (expired) { showSessionExpired(); return; }
+  if (listPending(uid).length) retryTimer = setTimeout(flushPending, RETRY_MS);
+  if (saved) await loadEntries();
+}
+window.addEventListener("online", () => flushPending());
+
 async function saveEntry(e) {
   if (!window.currentUser) return;
-  try {
-    const res = await fetch(`${API}/api/entries`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        desc: e.desc, projectId: e.projectId, tags: e.tags,
-        start: toISOZ(e.start), end: toISOZ(e.end),
-        duration: e.duration, tz: CLIENT_TZ,
-      }),
-    });
-    if (!res.ok) throw new Error(await res.text());
-    await loadEntries();
-  } catch(err) { console.error("Failed to save entry:", err); alert("Failed to save entry. Make sure the server is running."); }
+  storePending(window.currentUser.id, {
+    id: crypto.randomUUID(),
+    desc: e.desc, projectId: e.projectId, tags: e.tags,
+    start: toISOZ(e.start), end: toISOZ(e.end),
+    duration: e.duration, tz: CLIENT_TZ,
+  });
+  await flushPending();
 }
 
 window.deleteEntry = async id => {
@@ -607,10 +711,11 @@ window.saveEdit = async () => {
         projectId: $("edit-proj").value || null, tags,
         start: toISOZ(newStart), end: toISOZ(newEnd), duration: dur }),
     });
+    if (res.status === 401) { showSessionExpired(); return; }
     if (!res.ok) throw new Error(await res.text());
     await loadEntries();
     closeModal();
-  } catch(err) { console.error("Failed to save edit:", err); alert("Failed to save. Make sure the server is running."); }
+  } catch(err) { console.error("Failed to save edit:", err); alert("Couldn't reach the server, so your changes aren't saved yet. Please try again in a moment."); }
 };
 $("edit-modal").addEventListener("click", e => { if (e.target === $("edit-modal")) closeModal(); });
 

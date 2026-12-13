@@ -70,6 +70,11 @@ const pool = new Pool({
   ssl: { rejectUnauthorized: false }, // required for Render managed Postgres
 });
 
+// Postgres sometimes drops idle connections (restarts, network blips). Without
+// a listener that "error" event crashes the whole process; the pool already
+// discards the dead client and opens a new one on the next query.
+pool.on("error", err => console.error("Idle Postgres client error:", err.message));
+
 // ── Initialize schema ─────────────────────────────────────────────────────────
 async function initDb() {
   await pool.query(`
@@ -207,6 +212,7 @@ app.use(session({
   secret: SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
+  rolling: true, // renew the 7 days on every request, so only idle users expire
   cookie: { maxAge: 7 * 24 * 60 * 60 * 1000 },
 }));
 app.use(express.json({ limit: "50mb" }));
@@ -615,23 +621,33 @@ app.get("/api/entries", requireAuth, async (req, res) => {
 
 // ── Entries: create ───────────────────────────────────────────────────────────
 app.post("/api/entries", requireAuth, async (req, res) => {
-  const { desc, projectId, tags, start, end, duration, tz } = req.body;
+  const { id: clientId, uid, desc, projectId, tags, start, end, duration, tz } = req.body;
+  // The page was opened by a different account than the one now signed in
+  // (e.g. switched in another tab) — don't save the entry to the wrong person.
+  if (uid !== undefined && uid !== req.user.id)
+    return res.status(401).json({ error: "Signed in as a different user" });
   if (!start || !end || duration == null)
     return res.status(400).json({ error: "Missing fields" });
+  if (clientId !== undefined && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(String(clientId)))
+    return res.status(400).json({ error: "Invalid id" });
 
   // Only accept plausible IANA zone strings (e.g. "America/Denver", "UTC");
   // anything else is dropped rather than stored.
   const clientTz = typeof tz === "string" && /^[A-Za-z0-9_+\-\/]{1,64}$/.test(tz) ? tz : null;
 
   try {
-    const id = newId();
+    // The browser picks the id and reuses it when retrying, so a save whose
+    // response got lost can be resent without creating a duplicate.
+    const id = clientId || newId();
     await pool.query(
       `INSERT INTO entries (id, uid, "desc", project_id, tags, start, "end", duration, created, tz)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+       ON CONFLICT (id) DO NOTHING`,
       [id, req.user.id, desc || "Untitled", projectId || null,
        JSON.stringify(tags || []), start, end, duration, Date.now(), clientTz]
     );
-    const { rows } = await pool.query("SELECT * FROM entries WHERE id = $1", [id]);
+    const { rows } = await pool.query("SELECT * FROM entries WHERE id = $1 AND uid = $2", [id, req.user.id]);
+    if (!rows[0]) return res.status(409).json({ error: "Entry id already in use" });
     res.status(201).json(parseEntry(rows[0]));
   } catch (err) {
     console.error(err);
