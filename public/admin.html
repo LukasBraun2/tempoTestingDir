@@ -84,11 +84,8 @@
     </div>
   </header>
 
-  <div class="stats-bar">
-    <div class="stat-card"><div class="stat-label">Total students</div><div class="stat-val mono" id="stat-students">&#x2014;</div><div class="stat-sub">logged in</div></div>
-    <div class="stat-card"><div class="stat-label">Hours this week</div><div class="stat-val mono" id="stat-week">&#x2014;</div><div class="stat-sub">across all students</div></div>
-    <div class="stat-card"><div class="stat-label">Total entries</div><div class="stat-val mono" id="stat-entries">&#x2014;</div><div class="stat-sub">all time</div></div>
-    <div class="stat-card"><div class="stat-label">Avg this week</div><div class="stat-val mono" id="stat-avg">&#x2014;</div><div class="stat-sub">per active student</div></div>
+  <div class="stats-bar single">
+    <div class="stat-card"><div class="stat-label">Total hours shown</div><div class="stat-val mono" id="stat-hours">&#x2014;</div><div class="stat-sub" id="stat-hours-sub">&nbsp;</div></div>
   </div>
 
   <div class="controls">
@@ -99,11 +96,6 @@
     <!-- Project filter options injected from /api/config/ui -->
     <select class="filter-select" id="proj-filter" onchange="loadData()">
       <option value="">All projects</option>
-    </select>
-    <select class="filter-select" id="week-filter" onchange="onPeriodChange()">
-      <option value="week" selected>This week</option>
-      <option value="month">This month</option>
-      <option value="all">All time</option>
     </select>
     <!-- Calendar date picker -->
     <div class="cal-wrap" id="cal-wrap">
@@ -437,17 +429,6 @@ function calOutsideClick(e) {
   if (!e.composedPath().some(n => n.id === 'cal-wrap')) closeCal();
 }
 
-function onPeriodChange() {
-  // Changing period filter clears any selected date(s)
-  if (calSelectedDates.size > 0) {
-    calSelectedDates.clear();
-    document.getElementById('cal-label').textContent = 'Pick date';
-    document.getElementById('cal-btn').classList.remove('active');
-    document.getElementById('cal-clear').style.display = 'none';
-  }
-  loadData();
-}
-
 // Compress a set of "YYYY-MM-DD" days into "a..b" runs of consecutive days
 // (single days stay as-is). A multi-year highlight becomes one short token
 // instead of thousands of dates — sending them all overflowed the URL limit.
@@ -475,18 +456,21 @@ async function handleAdminFetchError(res, what) {
   if (el) el.textContent = `Couldn't load ${what} (${msg})`;
 }
 
-// ── Helper: build common query params (dates OR period) ────────────────────────
+// With no dates picked, show the past week: today and the 6 days before it.
+// Uses Pacific days, like every other date on this page.
+function pastWeekDates() {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const [y, m, d] = today.split('-').map(Number);
+  return new Set(Array.from({ length: 7 }, (_, i) => toDateStr(new Date(y, m - 1, d - i))));
+}
+
+// ── Helper: build common query params ─────────────────────────────────────────
 function buildParams(extras = {}) {
   const base = {
     project: document.getElementById('proj-filter').value,
     search:  (extras.search !== undefined ? extras.search : (document.getElementById('search-input')?.value || '')),
   };
-  if (calSelectedDates.size > 0) {
-    base.period = 'day';
-    base.dates  = encodeDates(calSelectedDates);
-  } else {
-    base.period = document.getElementById('week-filter').value;
-  }
+  base.dates = encodeDates(calSelectedDates.size > 0 ? calSelectedDates : pastWeekDates());
   return new URLSearchParams({ ...base, ...extras });
 }
 
@@ -566,46 +550,14 @@ function showApp() {
 })();
 
 // ── Data loading ──────────────────────────────────────────────────────────────
-async function loadStats() {
-  const period = calSelectedDates.size > 0 ? 'day' : document.getElementById("week-filter").value;
-  const dateLabel = calSelectedDates.size > 1 ? 'dates' : 'date';
-  const params = buildParams({ search: '' });
-  try {
-    const res = await fetch(`${API}/api/admin/stats?` + params);
-    if (!res.ok) { await handleAdminFetchError(res, "stats"); return; }
-    const s = await res.json();
-    document.getElementById("stat-students").textContent = s.totalStudents;
-    document.getElementById("stat-week").textContent     = s.weekFormatted;
-    document.getElementById("stat-entries").textContent  = s.totalEntries;
-    document.getElementById("stat-avg").textContent      = s.avgWeekFormatted;
-
-    // ✅ Update label to match selected period
-    const statWeekCard = document.getElementById("stat-week").closest(".stat-card");
-    if (period === "day")         statWeekCard.querySelector(".stat-label").textContent = `Hours on ${dateLabel}`;
-    else if (period === "all")    statWeekCard.querySelector(".stat-label").textContent = "Hours all time";
-    else if (period === "month")  statWeekCard.querySelector(".stat-label").textContent = "Hours this month";
-    else                          statWeekCard.querySelector(".stat-label").textContent = "Hours this week";
-
-    const statAvgCard = document.getElementById("stat-avg").closest(".stat-card");
-    if (period === "day")         statAvgCard.querySelector(".stat-label").textContent = `Avg on ${dateLabel}`;
-    else if (period === "all")    statAvgCard.querySelector(".stat-label").textContent = "Avg all time";
-    else if (period === "month")  statAvgCard.querySelector(".stat-label").textContent = "Avg this month";
-    else                          statAvgCard.querySelector(".stat-label").textContent = "Avg this week";
-
-    // ✅ Update "Total entries" card's sub-label to match selected period too
-    const statEntriesCard = document.getElementById("stat-entries").closest(".stat-card");
-    if (period === "day")         statEntriesCard.querySelector(".stat-sub").textContent = `on selected ${dateLabel}`;
-    else if (period === "all")    statEntriesCard.querySelector(".stat-sub").textContent = "all time";
-    else if (period === "month")  statEntriesCard.querySelector(".stat-sub").textContent = "this month";
-    else                          statEntriesCard.querySelector(".stat-sub").textContent = "this week";
-
-    // ✅ Update "Total students" card's sub-label to match selected period too
-    const statStudentsCard = document.getElementById("stat-students").closest(".stat-card");
-    if (period === "day")         statStudentsCard.querySelector(".stat-sub").textContent = `active on ${dateLabel}`;
-    else if (period === "all")    statStudentsCard.querySelector(".stat-sub").textContent = "logged in";
-    else if (period === "month")  statStudentsCard.querySelector(".stat-sub").textContent = "active this month";
-    else                          statStudentsCard.querySelector(".stat-sub").textContent = "active this week";
-  } catch(e) { console.error("Failed to load stats:", e); }
+// Total time of every log matching the current filters (the server adds them
+// all up, including ones still behind "Load more").
+function renderTotalHours(data) {
+  document.getElementById("stat-hours").textContent = data ? data.totalFormatted : "\u2014";
+  const when = calSelectedDates.size > 0 ? document.getElementById("cal-label").textContent : "past week";
+  document.getElementById("stat-hours-sub").textContent = data
+    ? `${data.totalEntries.toLocaleString()} time ${data.totalEntries === 1 ? "log" : "logs"} \u00b7 ${when}`
+    : "Couldn't load";
 }
 
 // ── Flat, most-recent-first feed of individual time log entries ───────────────
@@ -613,15 +565,20 @@ const ENTRY_PAGE_SIZE = 200;
 let entryOffset  = 0;
 let entryHasMore = false;
 let entryLoadingMore = false;
+let entryLoadSeq = 0; // so a slow, outdated response can't replace a newer one
 
 async function loadEntries() {
   entryOffset = 0;
+  const seq = ++entryLoadSeq;
   const search = document.getElementById("search-input").value;
   const params = buildParams({ search, limit: ENTRY_PAGE_SIZE, offset: 0 });
   try {
     const res = await fetch(`${API}/api/admin/entries/feed?` + params);
-    if (!res.ok) { await handleAdminFetchError(res, "entries"); return; }
+    if (seq !== entryLoadSeq) return;
+    if (!res.ok) { renderTotalHours(null); await handleAdminFetchError(res, "entries"); return; }
     const data = await res.json();
+    if (seq !== entryLoadSeq) return;
+    renderTotalHours(data);
     lastEntries  = data.entries;
     entryHasMore = !!data.hasMore;
     entryOffset  = data.entries.length;
@@ -629,6 +586,8 @@ async function loadEntries() {
     document.getElementById("last-updated").textContent =
       "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   } catch(e) {
+    if (seq !== entryLoadSeq) return;
+    renderTotalHours(null);
     console.error("Failed to load entries:", e);
     document.getElementById("student-list").innerHTML = '<div class="loading">Failed to load. Is the server running?</div>';
   }
@@ -638,6 +597,7 @@ async function loadEntries() {
 window.loadMoreEntries = async () => {
   if (entryLoadingMore || !entryHasMore) return;
   entryLoadingMore = true;
+  const seq = entryLoadSeq;
   const btn = document.getElementById("load-more-btn");
   if (btn) { btn.disabled = true; btn.textContent = "Loading…"; }
   const search = document.getElementById("search-input").value;
@@ -646,6 +606,8 @@ window.loadMoreEntries = async () => {
     const res = await fetch(`${API}/api/admin/entries/feed?` + params);
     if (!res.ok) { await handleAdminFetchError(res, "more entries"); return; }
     const data = await res.json();
+    if (seq !== entryLoadSeq) return; // filters changed or list refreshed meanwhile
+    renderTotalHours(data);
     lastEntries  = lastEntries.concat(data.entries);
     entryHasMore = !!data.hasMore;
     entryOffset += data.entries.length;
@@ -657,7 +619,7 @@ window.loadMoreEntries = async () => {
   }
 };
 
-function loadData() { loadStats(); loadEntries(); }
+function loadData() { loadEntries(); }
 
 // ── Apply timezone ───────────────────────────────────────────────────────────
 // Server does all the work (/api/admin/tz/*); this just collects choices,
@@ -882,7 +844,6 @@ function debouncedLoad() {
 
 setInterval(() => {
   if (document.getElementById("app").style.display !== "none") {
-    loadStats();
     loadEntries();
   }
 }, 30000);

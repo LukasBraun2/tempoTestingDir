@@ -713,72 +713,6 @@ app.delete("/api/entries/:id", requireAuth, async (req, res) => {
   }
 });
 
-// ── Admin: aggregated stats ───────────────────────────────────────────────────
-app.get("/api/admin/stats", requireAdmin, async (req, res) => {
-  try {
-    const { period = "week", date = "", dates = "" } = req.query;
-    const datesSet = parseDatesParam(dates);
-    const ps = periodStart(period, date);
-    const pe = periodEnd(period, date);
-
-    let weekSecs, totalEntries, weekStudents;
-
-    if (datesSet) {
-      const { lo, hi } = boundsFromDates(datesSet);
-      const { rows } = await pool.query(
-        "SELECT start, duration, uid FROM entries WHERE start >= $1 AND start <= $2",
-        [lo.toISOString(), hi.toISOString()]
-      );
-      const matched = rows.filter(r => matchesDates(r.start, datesSet));
-      weekSecs     = matched.reduce((s, r) => s + r.duration, 0);
-      totalEntries = matched.length;
-      weekStudents = new Set(matched.map(r => r.uid)).size;
-    } else {
-      let r1, r2, r4;
-
-      const buildRange = (col) => {
-        if (ps && pe) return { where: `AND ${col} >= $1 AND ${col} <= $2`, params: [ps.toISOString(), pe.toISOString()] };
-        if (ps)       return { where: `AND ${col} >= $1`, params: [ps.toISOString()] };
-        return         { where: "", params: [] };
-      };
-
-      const range = buildRange("start");
-
-      ({ rows: r1 } = await pool.query(
-        `SELECT COALESCE(SUM(duration),0)::int AS weeksecs FROM entries WHERE true ${range.where}`,
-        range.params
-      ));
-      ({ rows: r2 } = await pool.query(
-        `SELECT COUNT(*)::int AS totalentries FROM entries WHERE true ${range.where}`,
-        range.params
-      ));
-      ({ rows: r4 } = await pool.query(
-        `SELECT COUNT(DISTINCT uid)::int AS weekstudents FROM entries WHERE true ${range.where}`,
-        range.params
-      ));
-
-      weekSecs     = r1[0].weeksecs;
-      totalEntries = r2[0].totalentries;
-      weekStudents = r4[0].weekstudents;
-    }
-
-    const totalStudents = weekStudents; // now scoped to the selected period, not all-time
-    const avgSecs        = weekStudents > 0 ? Math.round(weekSecs / weekStudents) : 0;
-
-    res.json({
-      totalStudents,
-      weekSeconds:      weekSecs,
-      weekFormatted:    fmtSec(weekSecs),
-      totalEntries,
-      avgWeekSeconds:   avgSecs,
-      avgWeekFormatted: fmtShort(avgSecs),
-    });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: "Database error" });
-  }
-});
-
 // ── Admin: students view ──────────────────────────────────────────────────────
 app.get("/api/admin/students", requireAdmin, async (req, res) => {
   try {
@@ -1057,6 +991,8 @@ app.get("/api/admin/entries/feed", requireAdmin, async (req, res) => {
     res.json({
       entries: feed,
       totalEntries,
+      // Every matching log, not just this page
+      totalFormatted: fmtShort(allEntries.reduce((sum, e) => sum + (Number(e.duration) || 0), 0)),
       offset: offsetNum,
       limit: limitNum,
       hasMore: offsetNum + feed.length < totalEntries,
