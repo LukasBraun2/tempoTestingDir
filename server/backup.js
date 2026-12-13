@@ -6,7 +6,9 @@
  * to and including this one. All comparisons use Pacific wall-clock time, so
  * neither the server's own timezone nor daylight saving can shift the window.
  *
- * Off unless BACKUP_EMAIL_TO, SMTP_USER and SMTP_PASS are set.
+ * Off unless BACKUP_EMAIL_TO is set, plus either
+ *   BREVO_API_KEY + BACKUP_EMAIL_FROM  (sent over HTTPS; works where hosts block mail ports)
+ *   SMTP_USER + SMTP_PASS              (sent over SMTP; Gmail by default)
  */
 const zlib       = require("zlib");
 const nodemailer = require("nodemailer");
@@ -29,6 +31,7 @@ function latestCutoff(wallNow) {
 
 function createWeeklyBackup({ pool, entriesToCsv, parseRow, wallTime, zoneOffsetMs, wallToInstants, zone, env = process.env, now = Date.now }) {
   const to = env.BACKUP_EMAIL_TO, user = env.SMTP_USER, pass = env.SMTP_PASS;
+  const apiKey = (env.BREVO_API_KEY || "").trim(), from = (env.BACKUP_EMAIL_FROM || "").trim();
   const toInstant = wall => wallToInstants(wall, zone).instants[0];
   const port = Number(env.SMTP_PORT) || 465;
   const host = env.SMTP_HOST || "smtp.gmail.com";
@@ -81,13 +84,33 @@ function createWeeklyBackup({ pool, entriesToCsv, parseRow, wallTime, zoneOffset
       attachments.push(attachment(`late_logs_week_ending_${tag}`, late));
       text += `\nAlso attached: ${late.length} older log(s) that were only saved this week, so earlier backups may not have them.\n`;
     }
+    const mail = { subject: `Time log backup: week ending ${day(cut)}`, text, attachments };
+    await (apiKey ? sendViaBrevo(mail) : sendViaSmtp(mail));
+  }
+
+  async function sendViaBrevo({ subject, text, attachments }) {
+    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: { "api-key": apiKey, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        sender: { email: from, name: "Time log backup" },
+        to: to.split(",").map(e => ({ email: e.trim() })).filter(e => e.email),
+        subject, textContent: text,
+        attachment: attachments.map(a => ({ name: a.filename, content: a.content.toString("base64") })),
+      }),
+      signal: AbortSignal.timeout(60000),
+    });
+    if (!res.ok) throw new Error(`Brevo refused it (${res.status}): ${(await res.text()).slice(0, 300)}`);
+  }
+
+  async function sendViaSmtp(mail) {
     const transport = nodemailer.createTransport({
       host, port, secure: port === 465, requireTLS: port !== 465 && host !== "localhost",
       auth: { user, pass }, connectionTimeout: 30000, socketTimeout: 120000,
     });
-    try {
-      await transport.sendMail({ from: env.BACKUP_EMAIL_FROM || user, to, subject: `Time log backup: week ending ${day(cut)}`, text, attachments });
-    } finally { transport.close(); }
+    try { await transport.sendMail({ from: from || user, to, ...mail }); }
+    catch (err) { throw new Error(`${err.message || err.code} (mail server ${host}, port ${port})`); }
+    finally { transport.close(); }
   }
 
   // Sends every backup that is due and not yet recorded, oldest first, so one
@@ -124,10 +147,15 @@ function createWeeklyBackup({ pool, entriesToCsv, parseRow, wallTime, zoneOffset
   }
 
   async function start() {
-    if (!to || !user || !pass) {
-      console.warn("⚠️  Weekly email backup is OFF. Set BACKUP_EMAIL_TO, SMTP_USER and SMTP_PASS to turn it on.");
+    if (apiKey && !from) {
+      console.warn("⚠️  Weekly email backup is OFF. BREVO_API_KEY also needs BACKUP_EMAIL_FROM (a sender verified in Brevo).");
       return;
     }
+    if (!to || !(apiKey || (user && pass))) {
+      console.warn("⚠️  Weekly email backup is OFF. Set BACKUP_EMAIL_TO, plus BREVO_API_KEY and BACKUP_EMAIL_FROM (or SMTP_USER and SMTP_PASS).");
+      return;
+    }
+    console.log(`📧  Weekly email backup is ON (sending ${apiKey ? "with Brevo over HTTPS" : `through ${host}, port ${port}`}).`);
     const loop = async () => {
       let wait = MAX_CHECK_MS;
       try { await init(); await runDue(); }

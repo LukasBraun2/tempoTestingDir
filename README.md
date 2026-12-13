@@ -91,7 +91,9 @@ It is off until these environment variables are set:
 | Variable | Value |
 |---|---|
 | `BACKUP_EMAIL_TO` | Who receives it (separate several with commas) |
-| `SMTP_USER` | The Gmail address that sends it |
-| `SMTP_PASS` | A Google [app password](https://myaccount.google.com/apppasswords) for that address (needs 2-Step Verification) |
+| `BACKUP_EMAIL_FROM` | A sender address verified in Brevo |
+| `BREVO_API_KEY` | A Brevo **API key** (not an SMTP key) |
 
-For a provider other than Gmail, also set `SMTP_HOST`, `SMTP_PORT` and, if needed, `BACKUP_EMAIL_FROM`.
+This sends over HTTPS, so it works on hosts that block mail ports, such as free Render services.
+
+To use SMTP instead, leave out `BREVO_API_KEY` and set `SMTP_USER` and `SMTP_PASS` (for Gmail, an [app password](https://myaccount.google.com/apppasswords)). For other providers also set `SMTP_HOST` and `SMTP_PORT`.

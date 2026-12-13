@@ -18,7 +18,7 @@ services:
       # Weekly email backup (Sundays 11:59:59 PM Pacific); off until all three are set
       - key: BACKUP_EMAIL_TO
         sync: false        # who receives it; separate several with commas
-      - key: SMTP_USER
-        sync: false        # Gmail address that sends it
-      - key: SMTP_PASS
-        sync: false        # Google app password for that address
+      - key: BACKUP_EMAIL_FROM
+        sync: false        # sender address verified in Brevo
+      - key: BREVO_API_KEY
+        sync: false        # Brevo API key (not an SMTP key)
