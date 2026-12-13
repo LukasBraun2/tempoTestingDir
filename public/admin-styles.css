@@ -9,7 +9,11 @@
 }
 body{background:var(--bg0);color:var(--t0);font-family:'Plus Jakarta Sans',system-ui,sans-serif;min-height:100vh;}
 .mono{font-family:'Geist Mono',monospace;font-variant-numeric:tabular-nums;}
-::-webkit-scrollbar{width:4px;} ::-webkit-scrollbar-thumb{background:var(--bg4);border-radius:2px;}
+/* Chrome/Edge: match Firefox's default dark scroll bar (Firefox ignores these) */
+::-webkit-scrollbar{width:16px;height:16px;background:#171717;} ::-webkit-scrollbar-corner{background:#171717;}
+::-webkit-scrollbar-track:vertical{margin:17px 0;} ::-webkit-scrollbar-track:horizontal{margin:0 17px;}
+::-webkit-scrollbar-thumb{background:#959595;background-clip:padding-box;border:0 solid transparent;}
+::-webkit-scrollbar-thumb:vertical{border-width:0 3px 0 4px;} ::-webkit-scrollbar-thumb:horizontal{border-width:4px 0 3px;}
 
 /* ── Login ── */
 #login-screen{display:flex;align-items:center;justify-content:center;min-height:100vh;}
