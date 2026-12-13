@@ -10,6 +10,7 @@ const crypto      = require("crypto");
 const fs          = require("fs");
 const bcrypt      = require("bcrypt");
 const { Pool }    = require("pg");
+const { createWeeklyBackup } = require("./backup");
 
 // ── Config ────────────────────────────────────────────────────────────────────
 const PORT        = process.env.PORT || 3000;
@@ -1081,6 +1082,44 @@ app.get("/api/admin/entries", requireAdmin, async (req, res) => {
   }
 });
 
+// CSV used by both the admin export and the weekly email backup.
+function entriesToCsv(entries) {
+  const toDate = iso => {
+    if (isNaN(new Date(iso))) return String(iso); // unreadable: keep the raw value, don't fail the file
+    if (hasTZInfo(iso)) {
+      const parts = cachedDTF("ymd", PACIFIC_TZ, {
+        year: "numeric", month: "2-digit", day: "2-digit",
+      }).formatToParts(new Date(iso));
+      const get = t => parts.find(p => p.type === t).value;
+      return `${get("month")}/${get("day")}/${get("year")}`;
+    }
+    const d = new Date(iso);
+    return `${String(d.getMonth()+1).padStart(2,"0")}/${String(d.getDate()).padStart(2,"0")}/${d.getFullYear()}`;
+  };
+  const toTime = iso => hasTZInfo(iso)
+    ? fmtWith(cachedDTF("time", PACIFIC_TZ, {hour12:true,hour:"numeric",minute:"2-digit"}), iso)
+    : new Date(iso).toLocaleTimeString("en-US",{hour12:true,hour:"numeric",minute:"2-digit"});
+  const toDuration = secs => { const h=Math.floor(secs/3600),m=Math.floor((secs%3600)/60),s=secs%60; return `${h}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`; };
+  const escape     = v => `"${String(v??"").replace(/"/g,'""')}"`;
+
+  const headers = ["Project","Client","Description","Task","User","Group","Email","Tags","Billable","Start Date","Start Time","End Date","End Time","Duration (h)","Duration (decimal)","Date of creation"];
+  const csvRows = entries.map(e => {
+    const proj = e.projectId ? PROJECTS[e.projectId]?.name || "" : "";
+    const dur  = e.duration || 0;
+    return [
+      escape(proj), escape(""), escape(e.desc), escape(""),
+      escape(e.userName||""), escape(""), escape(e.userEmail||""),
+      escape((e.tags||[]).join(", ")), escape("No"),
+      escape(toDate(e.start)), escape(toTime(e.start)),
+      escape(toDate(e.end)),   escape(toTime(e.end)),
+      escape(toDuration(dur)), escape((dur/3600).toFixed(2)),
+      escape(toDate(e.start)),
+    ].join(",");
+  });
+
+  return [headers.map(h=>`"${h}"`).join(","), ...csvRows].join("\n");
+}
+
 // ── Admin: export CSV ─────────────────────────────────────────────────────────
 app.get("/api/admin/export", requireAdmin, async (req, res) => {
   try {
@@ -1111,39 +1150,7 @@ app.get("/api/admin/export", requireAdmin, async (req, res) => {
     if (project) entries = entries.filter(e => e.projectId === project);
     entries.sort(byDisplayTimeDesc());
 
-    const toDate = iso => {
-      if (hasTZInfo(iso)) {
-        const parts = cachedDTF("ymd", PACIFIC_TZ, {
-          year: "numeric", month: "2-digit", day: "2-digit",
-        }).formatToParts(new Date(iso));
-        const get = t => parts.find(p => p.type === t).value;
-        return `${get("month")}/${get("day")}/${get("year")}`;
-      }
-      const d = new Date(iso);
-      return `${String(d.getMonth()+1).padStart(2,"0")}/${String(d.getDate()).padStart(2,"0")}/${d.getFullYear()}`;
-    };
-    const toTime = iso => hasTZInfo(iso)
-      ? fmtWith(cachedDTF("time", PACIFIC_TZ, {hour12:true,hour:"numeric",minute:"2-digit"}), iso)
-      : new Date(iso).toLocaleTimeString("en-US",{hour12:true,hour:"numeric",minute:"2-digit"});
-    const toDuration = secs => { const h=Math.floor(secs/3600),m=Math.floor((secs%3600)/60),s=secs%60; return `${h}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`; };
-    const escape     = v => `"${String(v??"").replace(/"/g,'""')}"`;
-
-    const headers = ["Project","Client","Description","Task","User","Group","Email","Tags","Billable","Start Date","Start Time","End Date","End Time","Duration (h)","Duration (decimal)","Date of creation"];
-    const csvRows = entries.map(e => {
-      const proj = e.projectId ? PROJECTS[e.projectId]?.name || "" : "";
-      const dur  = e.duration || 0;
-      return [
-        escape(proj), escape(""), escape(e.desc), escape(""),
-        escape(e.userName||""), escape(""), escape(e.userEmail||""),
-        escape((e.tags||[]).join(", ")), escape("No"),
-        escape(toDate(e.start)), escape(toTime(e.start)),
-        escape(toDate(e.end)),   escape(toTime(e.end)),
-        escape(toDuration(dur)), escape((dur/3600).toFixed(2)),
-        escape(toDate(e.start)),
-      ].join(",");
-    });
-
-    const csv = [headers.map(h=>`"${h}"`).join(","), ...csvRows].join("\n");
+    const csv = entriesToCsv(entries);
     res.setHeader("Content-Type", "text/csv");
     res.setHeader("Content-Disposition", `attachment; filename="Tempo_Export_${new Date().toISOString().slice(0,10)}.csv"`);
     res.send(csv);
@@ -1729,6 +1736,10 @@ initDb().then(() => {
     console.log(`\n✅ Tempo server running at ${BASE_URL}`);
     console.log(`   Student tracker: ${BASE_URL}/`);
     console.log(`   Admin panel:     ${BASE_URL}/admin.html\n`);
+    createWeeklyBackup({
+      pool, entriesToCsv, parseRow: parseEntry, wallTime: v => (hasTZInfo(v) && isNaN(new Date(v)) ? 0 : displaySortKey(v, PACIFIC_TZ)),
+      zoneOffsetMs, wallToInstants, zone: PACIFIC_TZ,
+    }).start();
   });
 }).catch(err => {
   console.error("❌ Failed to initialize database:", err);

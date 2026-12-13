@@ -79,3 +79,19 @@ Default password: `admin123` — change it in `data/config.json` after first run
 ## Data
 
 All data lives in `data/tempo.json`. Back it up regularly!
+
+---
+
+## Weekly email backup
+
+Every Sunday at 11:59:59 PM Pacific the server emails a CSV of all time logs that started in the week since the previous Sunday at 11:59:59 PM. Logs saved late (after their own week's email) come in a second file. If the server was down, the missed email is sent when it starts again.
+
+It is off until these environment variables are set:
+
+| Variable | Value |
+|---|---|
+| `BACKUP_EMAIL_TO` | Who receives it (separate several with commas) |
+| `SMTP_USER` | The Gmail address that sends it |
+| `SMTP_PASS` | A Google [app password](https://myaccount.google.com/apppasswords) for that address (needs 2-Step Verification) |
+
+For a provider other than Gmail, also set `SMTP_HOST`, `SMTP_PORT` and, if needed, `BACKUP_EMAIL_FROM`.
