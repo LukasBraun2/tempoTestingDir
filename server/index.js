@@ -10,7 +10,8 @@ const crypto      = require("crypto");
 const fs          = require("fs");
 const bcrypt      = require("bcrypt");
 const { Pool }    = require("pg");
-const { createWeeklyBackup } = require("./backup");
+// Weekly email backup is disabled for now; to re-enable, uncomment this and the createWeeklyBackup call in initDb() below.
+// const { createWeeklyBackup } = require("./backup");
 
 // ── Config ────────────────────────────────────────────────────────────────────
 const PORT        = process.env.PORT || 3000;
@@ -1672,10 +1673,10 @@ initDb().then(() => {
     console.log(`\n✅ Tempo server running at ${BASE_URL}`);
     console.log(`   Student tracker: ${BASE_URL}/`);
     console.log(`   Admin panel:     ${BASE_URL}/admin.html\n`);
-    createWeeklyBackup({
-      pool, entriesToCsv, parseRow: parseEntry, wallTime: v => (hasTZInfo(v) && isNaN(new Date(v)) ? 0 : displaySortKey(v, PACIFIC_TZ)),
-      zoneOffsetMs, wallToInstants, zone: PACIFIC_TZ,
-    }).start();
+    // createWeeklyBackup({
+    //   pool, entriesToCsv, parseRow: parseEntry, wallTime: v => (hasTZInfo(v) && isNaN(new Date(v)) ? 0 : displaySortKey(v, PACIFIC_TZ)),
+    //   zoneOffsetMs, wallToInstants, zone: PACIFIC_TZ,
+    // }).start();
   });
 }).catch(err => {
   console.error("❌ Failed to initialize database:", err);
